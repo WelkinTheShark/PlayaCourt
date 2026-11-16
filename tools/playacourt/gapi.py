@@ -70,6 +70,14 @@ def read_tab(sheet_id, tab, missing_ok=False):
     return out, header
 
 
+def read_column(sheet_id, tab, col_index):
+    """One column's values below the header row (trailing blanks dropped)."""
+    c = col_letter(col_index)
+    rows = svc("sheets").spreadsheets().values().get(
+        spreadsheetId=sheet_id, range=f"'{tab}'!{c}2:{c}").execute().get("values", [])
+    return [(r[0] if r else "").strip() for r in rows]
+
+
 def write_cells(sheet_id, tab, header, row_index, fields):
     data = [{"range": f"'{tab}'!{col_letter(header.index(k))}{row_index + 2}", "values": [[v]]}
             for k, v in fields.items() if k in header]

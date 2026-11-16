@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playa Court Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Playa Court <span>Studio</span></div>
+  <nav id="tabs">
+    <button data-view="import">Import</button>
+    <button data-view="cards">Cards</button>
+    <button data-view="camps">Camps</button>
+    <button data-view="print">Print</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+  <div class="top-right">
+    <span id="saveState" class="save-state"></span>
+    <span id="source" class="pill"></span>
+    <button class="btn sm" id="bReload" title="Read the data again, picking up edits made elsewhere">Reload</button>
+    <button class="btn sm" id="bBackup" title="Save a snapshot of every tab">Back up</button>
+  </div>
+</header>
+<div id="banner" class="banner" hidden></div>
+
+<main>
+  <!-- Import -->
+  <section id="view-import" class="view" hidden>
+    <div class="page">
+      <h1>Import sign-ups</h1>
+      <p class="lead">Nothing is added until you apply. Every response is flagged first: <span class="flag new">new</span>
+        <span class="flag duplicate">duplicate</span> <span class="flag changed">changed</span>.</p>
+      <div class="row">
+        <button class="btn pri" id="bCheckDrive">Check Drive for sign-ups</button>
+        <label class="btn">Load a CSV file<input type="file" id="fCsv" accept=".csv,.tsv,.txt" hidden></label>
+        <button class="btn" id="bPasteToggle">Paste rows</button>
+      </div>
+      <div id="pasteBox" hidden>
+        <textarea id="pasteText" rows="6" placeholder="Paste rows copied from the responses sheet, header row included"></textarea>
+        <div class="row"><button class="btn pri" id="bPasteGo">Check pasted rows</button></div>
+      </div>
+      <div id="importResult"></div>
+    </div>
+  </section>
+
+  <!-- Cards -->
+  <section id="view-cards" class="view" hidden>
+    <div class="split">
+      <aside class="list">
+        <div class="list-tools">
+          <input type="search" id="q" placeholder="Search name, camp, ability…">
+          <div class="row tight">
+            <select id="fStatus" title="Status"></select>
+            <select id="fFlag" title="Show only">
+              <option value="">Everything</option>
+              <option value="errors">Has errors</option>
+              <option value="review">Needs a look</option>
+              <option value="noart">No art yet</option>
+              <option value="stale">Changed since last render</option>
+              <option value="ultra">Ultra rares</option>
+            </select>
+          </div>
+          <div class="row tight between"><span id="count" class="muted"></span><button class="btn sm" id="bUltra">New ultra rare</button></div>
+        </div>
+        <div id="cardList" class="rows"></div>
+      </aside>
+      <div id="detail" class="detail"><div class="empty">Pick a card on the left.</div></div>
+    </div>
+  </section>
+
+  <!-- Camps -->
+  <section id="view-camps" class="view" hidden>
+    <div class="page">
+      <div class="row between"><h1>Camps</h1><button class="btn" id="bNewCamp">New camp</button></div>
+      <p class="lead">One row per camp. The badge, theme and art setting here are shared by every member's card.</p>
+      <div id="campList"></div>
+    </div>
+  </section>
+
+  <!-- Print -->
+  <section id="view-print" class="view" hidden>
+    <div class="page wide">
+      <h1>Print run</h1>
+      <p class="lead">Pick the cards, set the order and quantities, then make the files for MakePlayingCards in one click.</p>
+      <div class="print-grid">
+        <div class="panel">
+          <div class="row between"><h2>Cards</h2><button class="btn sm" id="bAddApproved">Add all approved</button></div>
+          <div id="printPool" class="rows"></div>
+        </div>
+        <div class="panel">
+          <div class="row between"><h2>In this run, in deck order</h2><button class="btn sm" id="bClearRun">Clear</button></div>
+          <div id="runList" class="rows"></div>
+          <div id="runTotals" class="totals"></div>
+        </div>
+        <div class="panel">
+          <h2>Card back</h2>
+          <div class="back-row"><img id="backImg" alt="Card back"><div><div id="backInfo" class="muted"></div>
+            <label class="btn sm">Change back image<input type="file" id="fBack" accept="image/*" hidden></label></div></div>
+          <h2>Check</h2>
+          <div id="preflight"></div>
+          <div class="row">
+            <button class="btn pri big" id="bExport">Make print files</button>
+            <button class="btn" id="bProof" hidden>Make a proof copy anyway</button>
+          </div>
+          <div id="exportResult"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" class="view" hidden>
+    <div class="page">
+      <h1>Settings</h1>
+      <div id="settingsForm" class="form"></div>
+      <h2>Data</h2>
+      <div id="dataInfo" class="lead"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlgUltra">
+  <h2>New ultra rare</h2>
+  <p class="muted">Ultra rares are full-art cards. Courts show J, Q or K in the corner and move the power to the top-right tile.</p>
+  <label>Based on<select id="uFrom"></select></label>
+  <div id="uNew"><label>Name<input type="text" id="uName"></label><label>Class<select id="uClass"></select></label></div>
+  <div class="row">
+    <label class="check"><input type="checkbox" value="Ultra rare" checked> Full art</label>
+    <label class="check"><input type="checkbox" value="Ultra rare · Jack"> Jack</label>
+    <label class="check"><input type="checkbox" value="Ultra rare · Queen"> Queen</label>
+    <label class="check"><input type="checkbox" value="Ultra rare · King"> King</label>
+  </div>
+  <div class="row"><button class="btn pri" id="bUltraGo">Make cards</button><button class="btn" data-close>Cancel</button></div>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

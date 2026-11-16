@@ -1,7 +1,11 @@
-# Rendering (headless Chrome)
+# Rendering (headless Chrome; uses the installed Google Chrome)
 playwright>=1.45
+# Print-run files: exact sizes, card back, proof sheet
+pillow>=10.1
 # Google Sheet + Drive (free; OAuth "Desktop app" client)
 google-api-python-client>=2.100
 google-auth-oauthlib>=1.2
+# Only needed on Python 3.10
+tomli>=2.0; python_version < "3.11"
 # Optional: Gemini image generation (paid). Midjourney needs nothing here.
-google-genai>=1.0
+# google-genai>=1.0

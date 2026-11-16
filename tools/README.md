@@ -15,6 +15,44 @@ PlayaCourt/
   3 - Finished Cards/  Print (with bleed) · Print (no bleed) · Display (trimmed)
 ```
 
+## The Studio
+
+Double-click **`tools/studio.bat`** (or run `python tools/studio.py`). It opens a local page at
+`http://127.0.0.1:8765` with five tabs:
+
+| Tab | What you do there |
+|---|---|
+| **Import** | Check Drive for sign-ups. Every response is flagged **new**, **duplicate** (same email, full name or card name as an existing card) or **changed** (answers edited since import), with proposed class, tags and camp. Nothing is written until you apply. |
+| **Cards** | Edit any value with a live preview drawn from the print template. Ethos checks update as you type. Copy the Midjourney prompt, drop or paste the art back on the card, drag it to frame it, and make any version with one click. |
+| **Camps** | Badge, theme and art setting for each camp; changes flow to members' cards. |
+| **Print** | Pick cards, order and quantities, then **Make print files** for MakePlayingCards. |
+| **Settings** | Event line, art style, Midjourney parameters, the responses sheet. |
+
+- **Your edits are kept.** Changing a field in the Studio sets its "why" to *Known*, so drafting,
+  intake and the Camps tab never overwrite it. Every edit is written to the sheet as you make it;
+  edits made in the sheet show up after **Reload**.
+- **Backups.** A snapshot of every tab is saved to `private/backups/` each time the Studio starts.
+  **Back up** also uploads one to Drive › PlayaCourt › Backups.
+- **Ultra rares** (Cards › New ultra rare) are full-art cards with IDs like `PC1-U01`. Jack, Queen
+  and King show their letter in the corner and move the power to the top-right tile.
+- **Second ability:** fill in *Ability 2 label* and *Ability 2*; both share the rules box and the
+  text shrinks to fit.
+- **Local mode:** `studio.bat --local` works on `private/data/book.json` instead of the sheet, for
+  trying things without Google. The command line does the same with `PC_LOCAL=1`.
+
+### Print files for MakePlayingCards
+
+**Make print files** writes `private/out/print/<date>-mpc/` and a zip of it:
+- `fronts/001_PC1-007_Name.png …`: exactly 1644 × 2244 px (MPC's 63 × 88 mm template with its
+  1/8 in bleed, at 600 dpi), numbered in deck order with quantities expanded;
+- `back/card-back.png` at the same size;
+- `proof.pdf`: every front with its slot number;
+- `HOW-TO-ORDER.txt`: which options to pick on the site and how to upload.
+
+It refuses to export while anything would print wrong (no art, check errors, a card that isn't
+approved and would print "draft", a card back that is too small) and lists each problem with a
+button to fix it. *Make a proof copy anyway* writes a folder marked PROOF for checking only.
+
 ## In Claude Code
 
 Open this repo in Claude Code and say **"process new submissions"** (or `/playacourt-cards`).
@@ -72,7 +110,11 @@ Run from the repo root: `python tools/pc.py <command>`. `-h` on any command show
 | Midjourney prompts | `prompts PC1-007` (sheet + "Midjourney queue" Doc) |
 | Use an image as the art | `set-art PC1-007 path/to/art.png --crop "50% 30%"`, or drop it in the Inbox named `PC1-007-…` |
 | Render changed cards → Drive | `refresh` (= ingest-art + check + render) |
-| Save local copies | `export PC1-007 --kind bleed trim display --to <folder>` |
+| Save local copies | `export PC1-007 --kind bleed trim display mpc --to <folder>` |
+| MakePlayingCards order folder | `print-run` (the Studio's print run), or `print-run PC1-001 PC1-002` |
+
+`intake` adds only the **new** responses. Duplicates and changed answers are listed, and you
+decide them in the Studio's Import tab.
 
 ## Card versions
 
@@ -81,6 +123,7 @@ Run from the repo root: `python tools/pc.py <command>`. `-h` on any command show
 | `bleed` | 1650 × 2250 (2.75 × 3.75 in) | Print shops. Colour runs 0.125 in past the cut line (*Settings → Print bleed*). |
 | `trim` | 1500 × 2100 (2.5 × 3.5 in), square corners | Printing without bleed: home printing, or shops that add their own. |
 | `display` | 1500 × 2100, rounded corners, transparent | Screens and the website. |
+| `mpc` | 1644 × 2244 | MakePlayingCards uploads (their template, bleed included). |
 
 Art and sheet values are composed into the card template automatically, with no Photoshop step.
 The **Art crop** column (or `set-art --crop`) frames the image.
@@ -101,8 +144,10 @@ Attach a reference photo only where the queue says consent is yes.
 
 ## Setup (once)
 
-1. `pip install -r tools/requirements.txt`, then `playwright install chromium`, or use the
-   installed Chrome.
+1. Run `tools/studio.bat` once: it makes a Python environment in `private/.venv` and installs
+   `tools/requirements.txt`. (By hand: Python 3.11+, `pip install -r tools/requirements.txt`.
+   Rendering uses the installed Google Chrome. Gemini art needs `pip install google-genai` too.)
+   On a second machine, copy `private/config.toml` and `private/secrets/` across.
 2. Google Cloud Console (free):
    - Enable the **Google Sheets API** and the **Google Drive API**.
    - Create an **OAuth client ID** of type *Desktop app* and save it as
@@ -121,7 +166,12 @@ Attach a reference photo only where the queue says consent is yes.
 | `pc.py` | Command-line entry point. |
 | `playacourt/schema.py` | Tabs, columns (readable headers ↔ code keys), form mapping (`FORM_MAP`), settings. |
 | `playacourt/store.py` | Reads and writes the sheet; camp matching (names and aliases); guidelines; Locked. |
-| `playacourt/intake.py` | Form responses → Cards / People / Camps. |
+| `studio.py`, `studio.bat`, `playacourt/studio/` | The Studio: local server and page. |
+| `playacourt/intake.py` | Form responses → flags (new / duplicate / changed) → Cards / People / Camps / Intake log. |
+| `playacourt/suggest.py` | Import-time proposals: tags from keywords, camp matching, badges. |
+| `playacourt/printrun.py` | Print run, preflight and the MakePlayingCards export. |
+| `playacourt/localstore.py` | Local mode: the workbook as `private/data/book.json`. |
+| `tests/test_studio.py` | Offline tests: `python -m unittest discover tools/tests`. |
 | `playacourt/generate.py` | Drafting packets for Claude Code; draft validation and apply. |
 | `playacourt/rules.py` | Class ring, colours, symbols, ethos checks, card hashes. |
 | `playacourt/balance.py` | Monte Carlo balance test. |

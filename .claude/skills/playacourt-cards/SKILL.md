@@ -13,6 +13,11 @@ Run everything from the repo root: `python tools/pc.py <command>`. Work files li
 `private/work/` (gitignored). Never copy anything from `private/` or the People tab into a
 commit, a chat summary for others, or an art prompt.
 
+The user also has **the Studio** (`tools/studio.bat`), a local page over the same sheet where they
+import sign-ups, edit cards with a live preview, place art and make print files. Anything they
+edit there gets why = Known and shows up as FIXED in packets. Point them to it for duplicate or
+changed sign-ups (Import tab), art framing (Cards tab) and print orders (Print tab).
+
 ## Ground rules
 
 - **The rulebook is the Ability ethos** (Google Doc in PlayaCourt). Every packet includes the
@@ -35,6 +40,12 @@ python tools/pc.py upgrade-sheet        # first time, or after the tools are upd
 python tools/pc.py intake --dry-run     # check the column mapping
 python tools/pc.py intake
 ```
+`intake` adds only responses flagged **new**, with proposed class and tags marked
+why = Placeholder (keyword guesses for you to confirm or replace when drafting). It lists
+**duplicates** (same person as an existing card) and **changed** answers without touching them;
+the user decides those in the Studio's Import tab. A card whose answers were updated carries a
+"Needs a look" note: redraft it if the change matters.
+
 Show the user what was added: new cards, new camps, and the Rogues (answers that aren't a real
 camp). If the column mapping looks wrong (e.g. a question landed in the wrong field), stop and
 tell the user which `FORM_MAP` phrase to adjust in `tools/playacourt/schema.py`.
@@ -170,6 +181,10 @@ python tools/pc.py export PC1-007 --kind all --to "C:/Users/<you>/Downloads/card
 | `bleed` | 2.75×3.75 in, 1650×2250 | Print shop file. Colour runs 0.125 in past the cut line. |
 | `trim` | 2.5×3.5 in, 1500×2100, square corners | Print without bleed: home printing, or shops that add their own bleed. |
 | `display` | 1500×2100, rounded corners, transparent | Screens and the website. |
+
+For a MakePlayingCards order: `python tools/pc.py print-run` exports the print run chosen in the
+Studio (or `print-run PC1-001 PC1-002 …`) as numbered 1644×2244 fronts, the back, a proof sheet
+and ordering steps. It stops and lists what to fix if any card would print wrong.
 
 After rendering, offer to look at the display PNG with the user, to check the art crop and text fit.
 

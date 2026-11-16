@@ -16,10 +16,10 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import schema
-from .store import load_config
+from . import rules, schema
+from .store import consent_ok, load_config
 
-ID_RE = re.compile(r"^(PC\d+-\d{3})", re.I)
+ID_RE = re.compile(rf"^({rules.ID_PATTERN})", re.I)
 COLOUR_WORDS = {"King": "gold", "Queen": "blue", "Knight": "ember orange", "Page": "green", "Joker": "violet"}
 
 
@@ -49,17 +49,30 @@ def prompt_parts(card, settings, camp=None):
     colour = COLOUR_WORDS.get(card.get("class", ""), "")
     if colour:
         parts.append(("class colour", f"{colour} accents in the sky"))
+    if rules.court(card) and card.get("class") in rules.ELEMENT_OF:
+        parts.append(("court", f"a grander, ceremonial version of them as the {rules.court(card)} of {card['class']}s, "
+                               f"with a subtle {rules.ELEMENT_OF[card['class']].lower()} motif"))
+    if rules.is_full(card):
+        parts.append(("full art", "tall full-card portrait composition, face and shoulders in the upper half, "
+                                  "calmer darker scenery in the lower 45% where the rules text sits"))
     if settings.get("art_style", "").strip():
         parts.append(("house style", settings["art_style"].strip()))
     return parts
 
 
-def build_prompt(card, settings, camp=None):
-    text = ", ".join(p for _, p in prompt_parts(card, settings, camp))
+def mj_params(card, settings):
+    """Midjourney parameters for this card. Full-art cards are portrait (the whole card, 11:15)."""
     params = settings.get("mj_params", "").strip()
+    if rules.is_full(card):
+        params = re.sub(r"--ar\s+\S+", "", params).strip() + " --ar 11:15"
     if settings.get("mj_sref"):
         params += f" --sref {settings['mj_sref']}"
-    return f"{text} {params}".strip()
+    return params.strip()
+
+
+def build_prompt(card, settings, camp=None):
+    text = ", ".join(p for _, p in prompt_parts(card, settings, camp))
+    return f"{text} {mj_params(card, settings)}".strip()
 
 
 def mj_queue_text(cards, people):
@@ -70,7 +83,7 @@ def mj_queue_text(cards, people):
              "Then run: python tools/pc.py refresh", ""]
     for c in cards:
         p = people.get(c["card_id"], {})
-        consent = p.get("photo_consent", "").strip().lower() in schema.YES
+        consent = consent_ok(p.get("photo_consent"))
         lines += [f"{c['card_id']} · {c.get('name', '')} ({c.get('class', '')})",
                   c["mj_prompt"],
                   "Reference photo: " + ("yes (People tab)" if consent and p.get("photo_file_id") else "none"),
@@ -94,7 +107,7 @@ def generate_gemini(card, settings, people):
                 ". Wide 13:8 landscape composition, no text, no border."]
     with tempfile.TemporaryDirectory() as tmp:
         p = people.get(card["card_id"], {})
-        if p.get("photo_file_id") and p.get("photo_consent", "").strip().lower() in schema.YES:
+        if p.get("photo_file_id") and consent_ok(p.get("photo_consent")):
             photo = gapi.download(p["photo_file_id"], Path(tmp) / "ref.jpg")
             contents.append(types.Part.from_bytes(data=photo.read_bytes(), mime_type="image/jpeg"))
         resp = client.models.generate_content(model=cfg.get("model", "gemini-2.5-flash-image"), contents=contents)
@@ -150,12 +163,11 @@ def set_art(wb, card, source, crop=None):
     """Make `source` this card's art: a local image file (uploaded to Chosen) or a Drive file
     ID / link (used where it is). Returns the Drive file ID."""
     import mimetypes
-    from . import gapi
     path = Path(source)
     if path.is_file():
         ext = path.suffix.lower() or ".png"
-        fid = gapi.upload(path, wb.settings()["drive_final_id"], _safe_name(card, ext),
-                          mime=mimetypes.guess_type(path.name)[0] or "image/png")
+        fid = wb.files.put(path, "drive_final_id", _safe_name(card, ext),
+                           mime=mimetypes.guess_type(path.name)[0] or "image/png")
     else:
         m = re.search(r"(?:id=|/d/)([A-Za-z0-9_-]{20,})", source)
         fid = m.group(1) if m else source.strip()
@@ -166,10 +178,9 @@ def set_art(wb, card, source, crop=None):
     return fid
 
 
-def download_art(card, folder: Path):
-    """Fetch the chosen art into a temp folder for rendering. None if there is no art yet."""
+def download_art(card, folder: Path, wb):
+    """Fetch the chosen art into a folder for rendering. None if there is no art yet."""
     fid = card.get("art_file_id", "")
     if not fid:
         return None
-    from . import gapi
-    return gapi.download(fid, folder / f"{card['card_id']}.img")
+    return wb.files.get(fid, Path(folder) / f"{card['card_id']}.img")

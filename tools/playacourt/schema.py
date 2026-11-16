@@ -11,6 +11,9 @@ SCOPES = ["", "Self", "Aura"]
 TIMINGS = ["", "This round", "If this wins", "If this loses"]
 RARITIES = ["Common", "Uncommon", "Rare"]
 ELEMENTS = ["", "Fire", "Water", "Air", "Earth"]
+# Ultra rares are full-art cards made in the Studio. The courts (Jack/Queen/King) show their
+# letter in the power corner and move the power to the top-right tile.
+EDITIONS = ["", "Ultra rare", "Ultra rare · Jack", "Ultra rare · Queen", "Ultra rare · King"]
 
 # Where a design decision came from ("… why" columns).
 SOURCES = [
@@ -27,7 +30,7 @@ PUBLISHED_STATUSES = {"approved", "printed", "example"}
 ART_STATUSES = ["none", "prompt", "generating", "inbox", "chosen"]
 
 TAB_CARDS, TAB_PEOPLE, TAB_SETTINGS, TAB_LISTS = "Cards", "People (private)", "Settings", "Lists"
-TAB_GUIDELINES, TAB_CAMPS = "Guidelines", "Camps"
+TAB_GUIDELINES, TAB_CAMPS, TAB_INTAKE = "Guidelines", "Camps", "Intake log"
 YES = {"yes", "y", "true", "x", "1"}
 
 # A field counts as yours (never redrafted) when its "why" is one of these.
@@ -36,7 +39,7 @@ OWNED_SOURCES = {"Form", "Known", "Balance", "Ethos"}
 # (key used in code, sheet header, note)
 CARD_COLUMNS = [
     # --- Card ---
-    ("card_id", "Card ID", "Set code + number, e.g. PC1-007. Never reuse an ID."),
+    ("card_id", "Card ID", "Set code + number, e.g. PC1-007 (ultra rares: PC1-U01). Never reuse an ID."),
     ("status", "Status", "submitted → drafting → review → approved → printed (or withdrawn)."),
     ("locked", "Locked", "yes = finalized. Drafting, prompts, new art and render all leave this card alone."),
     ("name", "Name", "Name or playa name as printed on the card."),
@@ -61,8 +64,11 @@ CARD_COLUMNS = [
     ("scope", "Scope", "Self / Aura / blank."),
     ("timing", "Timing", "This round / If this wins / If this loses / blank = always on."),
     ("ability", "Ability", "Max 135 characters. Plain words."), ("ability_src", "Ability: why", ""),
+    ("label2", "Ability 2 label", "Optional second ability: its label, e.g. 'If this wins:'. Free text."),
+    ("ability2", "Ability 2", "Optional second ability. Shares the rules box with the first."),
     ("flavor", "Flavor text", "One short italic line."), ("flavor_src", "Flavor: why", ""),
     ("rarity", "Rarity", "Common ● / Uncommon ▲ / Rare ★"),
+    ("edition", "Edition", "Blank = standard. Ultra rare = full art; Jack/Queen/King = court card."),
     ("element", "Element", "Final deck pass (ethos §10)."), ("rank", "Rank", "0 for Jokers, 1–10, or K/Q/Kn/P."),
     ("ability_value", "Ability value (est.)", "Average power the ability adds in a typical round. Used by the balance test."),
     ("balance_notes", "Balance notes", "Why power/ability were tuned."),
@@ -70,11 +76,13 @@ CARD_COLUMNS = [
     ("art_brief", "Art brief", "Scene for the portrait: who, doing what, where."), ("art_src", "Art: why", ""),
     ("art_status", "Art status", "none → prompt → generating → inbox → chosen"),
     ("art_focus", "Art crop", "Which part of the art to keep, e.g. 50% 22% (left/top)."),
+    ("art_zoom", "Art zoom", "1 = fill the window; 1.5 = zoomed in by half. Set by dragging in the Studio."),
     ("mj_prompt", "Midjourney prompt", "Written by the scripts. Edit Art brief / Art notes / the camp instead."),
     ("art_file_id", "Art file (auto)", "Drive file ID of the chosen art. Set by ingest-art or set-art."),
     # --- Pipeline (written by scripts) ---
     ("camp_key", "Camp key (auto)", "Which Camps row this camper belongs to."),
     ("ai_notes", "AI notes (auto)", "Why the draft made the choices it did."),
+    ("review_note", "Needs a look (auto)", "Why this card wants reviewing, e.g. the sign-up answers changed. Clear it when done."),
     ("checks", "Checks (auto)", "Ethos check results from the last run."),
     ("rules_hash", "Card hash (auto)", "Fingerprint of everything printed on the card."),
     ("rendered_hash", "Rendered hash (auto)", "Card hash at last render. Differs → needs re-rendering."),
@@ -116,12 +124,12 @@ CAMP_DRAFT_FIELDS = ["badge", "rogue", "theme", "rule_themes", "art_setting", "a
 LISTS = {
     "Status": STATUSES, "Class": CLASSES, "Tag": [""] + TAGS, "Why": SOURCES, "Scope": SCOPES,
     "Timing": TIMINGS, "Rarity": RARITIES, "Element": ELEMENTS, "Art status": ART_STATUSES,
-    "Yes/no": ["", "yes", "no"], "Applies to": ["All cards", "Camp", "Class", "Tag", "Card ID"],
+    "Yes/no": ["", "yes", "no"], "Edition": EDITIONS, "Applies to": ["All cards", "Camp", "Class", "Tag", "Card ID"],
 }
 DROPDOWNS = {
     "status": "Status", "class_requested": "Class", "class": "Class", "tag1": "Tag", "tag2": "Tag",
     "scope": "Scope", "timing": "Timing", "rarity": "Rarity", "element": "Element",
-    "art_status": "Art status", "locked": "Yes/no", **{k: "Why" for k in SRC_FIELDS},
+    "art_status": "Art status", "locked": "Yes/no", "edition": "Edition", **{k: "Why" for k in SRC_FIELDS},
 }
 
 # Guidelines tab: rules for drafting that apply to many cards at once.
@@ -142,22 +150,33 @@ PEOPLE_COLUMNS = [
 ]
 PEOPLE_HEADER = dict(PEOPLE_COLUMNS)
 
+# Intake log: what was decided about sign-up responses that did not become their own card
+# (ignored duplicates, responses replaced by a newer one), so they are not offered again.
+INTAKE_COLUMNS = [("form_timestamp", "Signed up"), ("name", "Name"), ("decision", "Decision"),
+                  ("card_id", "Card ID"), ("when", "Decided")]
+INTAKE_HEADER = dict(INTAKE_COLUMNS)
+
 # Form responses → fields. Each key matches the first response column whose header contains
-# any of the phrases (case-insensitive). Unmatched columns go to Form extras.
+# any of the phrases (case-insensitive; '#' and extra spaces in the header are ignored, so
+# "Feature #1" matches "feature 1"). Unmatched columns go to Form extras.
 FORM_MAP = [
     ("form_timestamp", ["timestamp"]),
     ("email", ["email"]),
     ("phone", ["phone"]),
     ("full_name", ["full name", "legal name", "real name"]),
-    ("name", ["playa name", "card name", "name on", "your name", "name"]),
+    ("name", ["playa name", "card name", "name for your card", "name on", "your name", "name"]),
     ("camp_raw", ["camp"]),
-    ("class_requested", ["class"]),
-    ("known_for_1", ["known for 1", "first thing", "thing 1", "known for"]),
-    ("known_for_2", ["known for 2", "second thing", "thing 2"]),
-    ("known_for_3", ["known for 3", "third thing", "thing 3"]),
-    ("photo_file_id", ["photo", "picture", "upload"]),
+    ("class_requested", ["class", "role"]),
+    ("known_for_1", ["known for 1", "feature 1", "first thing", "thing 1", "known for", "feature"]),
+    ("known_for_2", ["known for 2", "feature 2", "second thing", "thing 2"]),
+    ("known_for_3", ["known for 3", "feature 3", "third thing", "thing 3"]),
+    # Consent before photo: "permission to use your image" must not be taken for the photo itself.
     ("photo_consent", ["consent", "ok to use", "permission"]),
+    ("photo_file_id", ["photo", "picture", "upload", "image"]),
+    ("flavor", ["flavor", "flavour"]),
 ]
+# Sign-up answers kept on the card row. A change to any of these in the form shows up as "changed".
+FORM_CARD_FIELDS = ["camp_raw", "class_requested", "known_for_1", "known_for_2", "known_for_3", "form_extras"]
 PEOPLE_FORM_FIELDS = {"form_timestamp", "email", "phone", "full_name", "photo_file_id", "photo_consent"}
 
 # Settings tab rows: (key, label shown in the sheet, default, note)
@@ -181,6 +200,8 @@ SETTINGS = [
     ("drive_display_id", "Folder: Display", "", ""),
     ("bleed_in", "Print bleed (inches)", "0.125", "Extra art/colour past the cut line on each side. 0.125 is standard."),
     ("mj_queue_doc_id", "Doc: Midjourney queue", "", "Created by `prompts`."),
+    ("drive_backups_id", "Folder: Backups", "", "Sheet snapshots saved by the Studio."),
+    ("print_run", "Print run", "", "Cards and quantities for the next print order. Written by the Studio."),
 ]
 SETTINGS_DEFAULTS = {k: d for k, _, d, _ in SETTINGS}
 SETTINGS_LABEL = {k: l for k, l, _, _ in SETTINGS}
@@ -191,9 +212,10 @@ TAB_HEADERS = {
     TAB_CAMPS: [h for _, h, _ in CAMP_COLUMNS],
     TAB_GUIDELINES: [h for _, h in GUIDELINE_COLUMNS],
     TAB_PEOPLE: [h for _, h in PEOPLE_COLUMNS],
+    TAB_INTAKE: [h for _, h in INTAKE_COLUMNS],
     TAB_SETTINGS: ["Setting", "Value", "What it is for"],
 }
 
 # Fields allowed in anything derived for the public site.
 PUBLIC_FIELDS = ["card_id", "name", "class", "camp", "badge", "power", "tag1", "tag2", "scope",
-                 "timing", "ability", "flavor", "rarity", "element", "rank"]
+                 "timing", "ability", "label2", "ability2", "flavor", "rarity", "edition", "element", "rank"]

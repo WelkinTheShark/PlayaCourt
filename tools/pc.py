@@ -21,7 +21,11 @@ Art and cards
   ingest-art              Inbox -> Chosen for each card with a new image
   render [IDS]            render print (bleed), print (no bleed) and display PNGs -> Drive
   refresh [IDS]           ingest-art + check + render
-  export IDS --kind ...   save local copies (bleed | trim | display | all)
+  export IDS --kind ...   save local copies (bleed | trim | display | mpc | all)
+  print-run [IDS]         MakePlayingCards order folder: numbered fronts, back, proof, how-to
+
+The Studio (tools/studio.bat) does all of this in a browser: import with duplicate flags,
+editing with a live preview, art placement, one-click versions and the print run.
 
 Locked cards (Locked = yes) and locked camps are never changed unless you pass --include-locked.
 """
@@ -71,43 +75,24 @@ def warn_upgrade(wb):
 # ---------------- set up / intake ----------------
 
 def cmd_upgrade_sheet(a):
+    store.upgrade_sheet()
+
+
+def read_responses(wb):
+    """(rows, header) of the linked Form responses Sheet."""
     from playacourt import gapi
-    sid = store.sheet_id()
-    tabs = gapi.list_tabs(sid)
-    for tab, header in schema.TAB_HEADERS.items():
-        if tab not in tabs:
-            gapi.add_tab(sid, tab, header)
-            print(f"  added tab {tab}")
-            continue
-        _, current = gapi.read_tab(sid, tab)
-        new = [h for h in header if h not in current]
-        if new:
-            gapi.add_columns(sid, tab, current, new)
-            print(f"  {tab}: added columns {', '.join(new)}")
-    wb = store.Workbook(sid)
-    s = wb.settings()
-    for key, label, default, note in schema.SETTINGS:
-        if key not in wb._settings_rows:
-            gapi.append_rows(sid, schema.TAB_SETTINGS, [[label, default, note]])
-            print(f"  Settings: added {label}")
-    wb = store.Workbook(sid)
-    s = wb.settings()
-    if not s.get("drive_trim_id") and s.get("drive_renders_id"):
-        fid = gapi.create_folder("Print (no bleed)", s["drive_renders_id"])
-        wb.set_setting("drive_trim_id", fid)
-        print("  created Drive folder 3 - Finished Cards / Print (no bleed)")
-    print("Sheet is up to date.")
-
-
-def cmd_intake(a):
-    from playacourt import gapi, intake
-    wb = store.open_workbook()
-    warn_upgrade(wb)
     s = wb.settings()
     if not s.get("responses_sheet_id"):
         raise SystemExit("Set Settings → Form responses sheet to the ID of the linked responses Sheet "
                          "(Form → Responses → Link to Sheets, shared with this account).")
-    rows, header = gapi.read_tab(s["responses_sheet_id"], s.get("responses_tab") or "Form Responses 1")
+    return gapi.read_tab(s["responses_sheet_id"], s.get("responses_tab") or "Form Responses 1")
+
+
+def cmd_intake(a):
+    from playacourt import intake
+    wb = store.open_workbook()
+    warn_upgrade(wb)
+    rows, header = read_responses(wb)
     rep = intake.run(wb, rows, header, dry_run=a.dry_run)
     print("Form columns → fields:")
     for k, h in rep["mapping"].items():
@@ -115,13 +100,21 @@ def cmd_intake(a):
     if rep["extras"]:
         print("  (kept in Form extras: " + ", ".join(repr(h) for h in rep["extras"]) + ")")
     verb = "Would add" if a.dry_run else "Added"
-    print(f"\n{verb} {len(rep['added'])} submission(s)" + (":" if rep["added"] else "."))
+    print(f"\n{verb} {len(rep['added'])} new submission(s)" + (":" if rep["added"] else "."))
     for x in rep["added"]:
         print(f"  {x}")
     if rep["new_camps"]:
         print("New camps (Status = new, need a theme/badge): " + ", ".join(rep["new_camps"]))
     if rep["rogues"]:
         print("Rogues (no real camp): " + ", ".join(rep["rogues"]))
+    for title, key in (("Duplicates (same person as an existing card), not added", "duplicates"),
+                       ("Sign-up answers changed since import, not applied", "changed")):
+        if rep[key]:
+            print(f"\n{title}:")
+            for x in rep[key]:
+                print(f"  {x}")
+    if rep["duplicates"] or rep["changed"]:
+        print("\nDecide these in the Studio (tools/studio.bat → Import).")
 
 
 def cmd_camps(a):
@@ -319,16 +312,42 @@ def cmd_ingest_art(a, wb=None):
     return done
 
 
-def _render_to(wb, cards, out_dir, kinds):
+def _render_to(wb, cards, out_dir, kinds, renderer=None):
     from playacourt import render
-    arts = {c["card_id"]: art.download_art(c, out_dir) for c in cards}
-    return render.render(cards, wb.settings(), out_dir, arts, kinds), arts
+    arts = {c["card_id"]: art.download_art(c, out_dir, wb) for c in cards}
+    return (renderer.render if renderer else render.render)(cards, wb.settings(), out_dir, arts, kinds), arts
+
+
+def store_renders(wb, card, paths):
+    """Save a card's rendered PNGs ({kind: path}) to the finished-card folders and record them
+    on the card. Kinds without a folder (e.g. mpc) are left alone. Returns the fields written."""
+    s = wb.settings()
+    label = f"{card['card_id']} {card.get('name', '')}".strip()
+    ids = {}
+    for kind, path in paths.items():
+        if kind not in KIND_FIELD:
+            continue
+        field, folder_key, desc = KIND_FIELD[kind]
+        if wb.source == "google" and not s.get(folder_key):
+            print(f"  ! no Drive folder for {desc} (run upgrade-sheet); kept local only")
+            continue
+        if card.get(field):
+            try:
+                wb.files.replace(card[field], path)
+                ids[field] = card[field]
+                continue
+            except Exception:       # the old file was deleted or moved: upload a fresh one
+                pass
+        ids[field] = wb.files.put(path, folder_key, f"{label} ({desc}).png")
+    if set(paths) >= set(KIND_FIELD):
+        ids.update(rendered_hash=rules.rules_hash(card), rules_hash=rules.rules_hash(card))
+    if ids:
+        wb.update(card["card_id"], ids)
+    return ids
 
 
 def cmd_render(a, wb=None):
-    from playacourt import gapi
     wb = wb or store.open_workbook()
-    s = wb.settings()
     cards = [c for c in pick(wb.cards(), a.ids) if c.get("status") not in ("withdrawn", "submitted")]
     cards = unlocked(wb, cards, a)
     todo = [c for c in cards if a.force or rules.needs_render(c) or not c.get("print_file_id")]
@@ -338,20 +357,8 @@ def cmd_render(a, wb=None):
     with tempfile.TemporaryDirectory() as tmp:
         outs, arts = _render_to(wb, todo, Path(tmp), tuple(KIND_FIELD))
         for c in todo:
-            label = f"{c['card_id']} {c.get('name', '')}".strip()
-            ids = {}
-            for kind, path in outs[c["card_id"]].items():
-                field, folder_key, desc = KIND_FIELD[kind]
-                if not s.get(folder_key):
-                    print(f"  ! no Drive folder for {desc} (run upgrade-sheet); kept local only")
-                    continue
-                if c.get(field):
-                    gapi.replace_content(c[field], path)
-                    ids[field] = c[field]
-                else:
-                    ids[field] = gapi.upload(path, s[folder_key], f"{label} ({desc}).png")
-            wb.update(c["card_id"], {**ids, "rendered_hash": rules.rules_hash(c), "rules_hash": rules.rules_hash(c)})
-            print(f"  rendered {label}{'' if arts[c['card_id']] else ' (no art yet)'}")
+            store_renders(wb, c, outs[c["card_id"]])
+            print(f"  rendered {c['card_id']} {c.get('name', '')}{'' if arts[c['card_id']] else ' (no art yet)'}")
 
 
 def cmd_refresh(a):
@@ -366,7 +373,7 @@ def cmd_refresh(a):
 
 def cmd_export(a):
     wb = store.open_workbook()
-    kinds = tuple(KIND_FIELD) if "all" in a.kind else tuple(dict.fromkeys(a.kind))
+    kinds = tuple(KIND_FIELD) + ("mpc",) if "all" in a.kind else tuple(dict.fromkeys(a.kind))
     out = Path(a.to).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     cards = pick(wb.cards(), a.ids)
@@ -377,6 +384,25 @@ def cmd_export(a):
                 name = f"{c['card_id']}-{c.get('name', '').replace(' ', '-')}-{kind}.png"
                 shutil.copyfile(path, out / name)
                 print((out / name).as_posix())
+
+
+def cmd_print_run(a):
+    from playacourt import printrun
+    wb = store.open_workbook()
+    run = ([{"id": c["card_id"], "qty": 1} for c in pick(wb.cards(), a.ids)] if a.ids
+           else printrun.parse_run(wb.settings().get("print_run")))
+    pre = printrun.preflight(wb, run)
+    for w in pre["warnings"]:
+        print(f"  ! {w['msg']}")
+    for e in pre["errors"]:
+        print(f"  ✗ {e['msg']}")
+    if pre["errors"] and not a.proof:
+        print("\nNothing exported. Fix the ✗ lines, or add --proof for a folder to check only.")
+        return 1
+    res = printrun.export(wb, run, proof=bool(pre["errors"]))
+    print(f"\n{res['count']} card(s) → {Path(res['folder']).as_posix()}")
+    print(f"Zip: {Path(res['zip']).as_posix()}\nMPC deck size: {res['tier']}"
+          + (f" ({res['unused']} spare)" if res["unused"] else "") + ". Read HOW-TO-ORDER.txt in the folder.")
 
 
 def main():
@@ -433,8 +459,10 @@ def main():
     p = cmd("refresh", cmd_refresh, "ingest-art + check + render")
     p.add_argument("--force", action="store_true", help="re-render even if unchanged")
     p = cmd("export", cmd_export, "save local PNG copies", lock=False)
-    p.add_argument("--kind", nargs="+", choices=["bleed", "trim", "display", "all"], default=["all"])
+    p.add_argument("--kind", nargs="+", choices=["bleed", "trim", "display", "mpc", "all"], default=["all"])
     p.add_argument("--to", default=str(Path.home() / "Downloads" / "playacourt-cards"))
+    p = cmd("print-run", cmd_print_run, "MakePlayingCards order folder (default: the Studio's print run)", lock=False)
+    p.add_argument("--proof", action="store_true", help="export even with problems, marked PROOF")
 
     a = ap.parse_args()
     sys.exit(a.fn(a) or 0)
