@@ -35,8 +35,11 @@ python tools/pc.py upgrade-sheet        # first time, or after the tools are upd
 python tools/pc.py intake --dry-run     # check the column mapping
 python tools/pc.py intake
 ```
-Show the user what was added: new cards, new camps, and the Rogues (answers that aren't a real
-camp). If the column mapping looks wrong (e.g. a question landed in the wrong field), stop and
+Show the user what was added: new cards, new camps, the Rogues (answers that aren't a real
+camp) and any **possible duplicates** (same real name, email or card name as another card; they're
+added anyway with *Possible duplicate* filled in, and the user decides which to withdraw). Then run
+`python tools/pc.py queue` and show what to work on first: Priority (suggested from Involvement,
+editable by the user), then people the user knows (*What I know about them* filled in). If the column mapping looks wrong (e.g. a question landed in the wrong field), stop and
 tell the user which `FORM_MAP` phrase to adjust in `tools/playacourt/schema.py`.
 
 ### 2. Coordinate camps
@@ -51,14 +54,13 @@ For each new camp, and for any camp whose members don't fit its profile yet:
 - **Rogue check (ethos §2).** Staff, volunteer, crew areas, own names, "none" and "wherever" are not
   camps: `set-camp "Staff camping" rogue=yes`.
 - **Propose a profile from the members' answers and the camp name:**
-  - `badge`: 2–3 capital letters, distinct from the other camps' badges.
   - `theme`: one sentence on what the camp is about.
   - `rule_themes`: which tags and mechanics members' abilities should lean on, e.g.
     "[Food] synergy; reward having other [Food] allies". Base it on the ethos tag table.
   - `art_setting`: the shared scene, e.g. "inside a lantern-lit snack shack at night".
   - `art_motifs`: recurring props, symbols and colours.
 - Show the proposals as a short table, then write them on the user's OK:
-  `python tools/pc.py set-camp "NAME" badge=XX theme="…" rule_themes="…" art_setting="…" art_motifs="…" --reviewed`
+  `python tools/pc.py set-camp "NAME" theme="…" rule_themes="…" art_setting="…" art_motifs="…" --reviewed`
   `set-camp` only fills blank fields, so it won't overwrite what the user typed. Use `--force` only
   when the user asks.
 
@@ -71,10 +73,13 @@ Read each packet (`private/work/packets/<ID>.md`) in full, then design the card.
 **Design process, in this order:**
 1. **Tags (ethos §9):**
    - Use one or two tags, each traceable to a named source: the "known for" answers first
-     (most concrete first), then the camp's purpose.
+     (most concrete first), then their art (*Their art*: e.g. [Art], [Build], [Glow]) or
+     volunteer team (*Their team*: e.g. [Crew], [Care]), then the camp's purpose.
    - Literal beats inferred. Feelings and skills are not tags.
 2. **Class:**
    - Start from "Class they picked", unless a FIXED class or a guideline overrides it.
+   - If they picked several, choose one of them to give their camp a variety of classes and keep
+     the deck balanced, and say why in `notes`.
    - Check the fit against the class roles in ethos §3.
 3. **Camp coordination:**
    - Read the camp's theme and rule themes, and the other members already drafted.

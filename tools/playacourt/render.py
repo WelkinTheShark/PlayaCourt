@@ -72,7 +72,6 @@ def card_html(card, settings, art_path=None, mode="display"):
         f'<div class="card" style="--band:{st["band"]};--ink:{st["ink"]};--bink:{bst["ink"]}">',
         '<div class="band"></div><div class="plate"></div>',
         f'<div class="name">{e(card.get("name"))}</div><div class="sub">{e(sub)}</div>',
-        f'<div class="badge">{e(card.get("badge"))}</div>' if card.get("camp") and card.get("badge") else "",
         f'<div class="gemsym">{symbol_svg(st["symbol"], gem_fill)}</div>',
         f'<div class="gem" style="{gem_style}">{e(power)}</div>',
         f'<div class="artwin">{art_html}</div>',
@@ -100,6 +99,26 @@ def card_html(card, settings, art_path=None, mode="display"):
 
 KINDS = {"bleed": ".sheet", "trim": ".card", "display": ".card"}
 
+# Long names, camps and flavour lines shrink to fit their box instead of being cut off
+# (down to 70% of the designed size; anything longer is still clipped).
+FIT_JS = """() => {
+  for (const el of document.querySelectorAll('.name, .sub, .flavor')) {
+    const base = parseFloat(getComputedStyle(el).fontSize);
+    let size = base;
+    while (el.scrollWidth > el.clientWidth + 1 && size > base * 0.7) {
+      size -= 0.5;
+      el.style.fontSize = size + 'px';
+    }
+  }
+}"""
+
+
+def load_card(page, html_text):
+    """Put a card page into a Playwright page and wait until it's ready to screenshot."""
+    page.set_content(html_text, wait_until="networkidle")
+    page.evaluate("document.fonts.ready")
+    page.evaluate(FIT_JS)
+
 
 def render(cards, settings, out_dir, art_paths, kinds=tuple(KINDS)):
     """Write <out_dir>/<id>-<kind>.png for each card and kind.
@@ -112,8 +131,7 @@ def render(cards, settings, out_dir, art_paths, kinds=tuple(KINDS)):
         for c in cards:
             out[c["card_id"]] = {}
             for kind in kinds:
-                page.set_content(card_html(c, settings, art_paths.get(c["card_id"]), kind), wait_until="networkidle")
-                page.evaluate("document.fonts.ready")
+                load_card(page, card_html(c, settings, art_paths.get(c["card_id"]), kind))
                 path = out_dir / f"{c['card_id']}-{kind}.png"
                 page.locator(KINDS[kind]).screenshot(path=str(path), omit_background=(kind == "display"))
                 out[c["card_id"]][kind] = path

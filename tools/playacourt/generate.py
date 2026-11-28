@@ -7,7 +7,7 @@
 
 What gets written: only fields that are empty or whose "why" is AI draft / Placeholder.
 Anything marked Form, Known, Balance or Ethos is listed as FIXED in the packet and never
-overwritten. Locked cards are refused. Camp and badge always follow the Camps tab.
+overwritten. Locked cards are refused. The camp always follows the Camps tab.
 People-tab data (contact details) is never put in a packet.
 """
 import functools
@@ -23,7 +23,6 @@ OUTPUT_SCHEMA = {
     "properties": {
         "class": {"type": "string", "enum": schema.CLASSES},
         "camp": {"type": "string", "description": "Printed camp, or empty for a Rogue."},
-        "badge": {"type": "string", "description": "2-3 capital letters, or empty for a Rogue."},
         "power": {"type": "integer"},
         "tag1": {"type": "string", "enum": schema.TAGS},
         "tag2": {"type": "string", "enum": [""] + schema.TAGS},
@@ -36,7 +35,7 @@ OUTPUT_SCHEMA = {
         "art_brief": {"type": "string", "description": "One sentence: who, doing what, where. No style words."},
         "notes": {"type": "string", "description": "Two or three sentences: why these choices, what was balanced against."},
     },
-    "required": ["class", "camp", "badge", "power", "tag1", "tag2", "scope", "timing", "ability",
+    "required": ["class", "camp", "power", "tag1", "tag2", "scope", "timing", "ability",
                  "flavor", "rarity", "ability_value", "art_brief", "notes"],
 }
 
@@ -70,13 +69,13 @@ def _deck_line(c):
 
 
 def camp_fixed(card, wb):
-    """Camp/badge dictated by the Camps tab, or {} when the camper's camp isn't resolved."""
+    """Camp dictated by the Camps tab, or {} when the camper's camp isn't resolved."""
     camp = wb.camp_for(card)
     if not camp:
         return {}
     if str(camp.get("rogue", "")).strip().lower() in schema.YES:
-        return {"camp": "", "badge": ""}
-    return {"camp": camp["camp"], "badge": camp.get("badge", "")}
+        return {"camp": ""}
+    return {"camp": camp["camp"]}
 
 
 def fixed_fields(card, wb):
@@ -93,7 +92,7 @@ def _section(title, body):
 def build_packet(card, wb, note=None):
     cid = card["card_id"]
     person = {schema.CARD_HEADER[k]: card[k] for k in
-              ("name", "class_requested", "camp_raw", "known_for_1", "known_for_2", "known_for_3",
+              ("name", "class_requested", "involvement", "camp_raw", "art_project", "team", "known_for_1", "known_for_2", "known_for_3",
                "form_extras", "my_input", "art_notes") if card.get(k)}
     camp = wb.camp_for(card)
     if camp:
@@ -168,7 +167,7 @@ def apply_draft(card, wb, data):
         return {}, errs, []
     data = dict(data)
     if card.get("camp_src", "") not in schema.OWNED_SOURCES:
-        data.update(camp_fixed(card, wb))          # the Camps tab always wins for camp/badge
+        data.update(camp_fixed(card, wb))          # the Camps tab always wins for the camp
     from_camps = bool(camp_fixed(card, wb)) and card.get("camp_src", "") not in schema.OWNED_SOURCES
     updates = {}
     for f in schema.GENERATED_FIELDS:
@@ -178,7 +177,7 @@ def apply_draft(card, wb, data):
         updates[f] = f"{v:g}" if f == "ability_value" else str(v)
         src = schema.SRC_OF[f]
         if src == "camp_src" and from_camps:
-            continue                                   # camp/badge follow the Camps tab, not the draft
+            continue                                   # the camp follows the Camps tab, not the draft
         if src and card.get(src, "") not in schema.OWNED_SOURCES:
             updates[src] = "AI draft"
     camp = wb.camp_for(card)

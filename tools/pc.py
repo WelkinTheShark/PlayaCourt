@@ -6,8 +6,9 @@ these commands move data in and out of the sheet and Drive.
 Set up / intake
   upgrade-sheet           add any missing tabs, columns, settings and folders (safe to re-run)
   intake [--dry-run]      copy new sign-up responses into Cards / People / Camps
+  queue [--all]           cards to work on, by priority (High first), people you know first
   camps [--new]           show camps with their members, for coordinating themes
-  set-camp NAME k=v ...   fill in a camp (badge=, theme=, rule_themes=, art_setting=, art_motifs=, rogue=, aliases=)
+  set-camp NAME k=v ...   fill in a camp (theme=, rule_themes=, art_setting=, art_motifs=, rogue=, aliases=)
 
 Drafting (Claude Code)
   packet IDS | --all      write private/work/packets/<ID>.md with everything needed to design the card
@@ -22,6 +23,7 @@ Art and cards
   render [IDS]            render print (bleed), print (no bleed) and display PNGs -> Drive
   refresh [IDS]           ingest-art + check + render
   export IDS --kind ...   save local copies (bleed | trim | display | all)
+  form-images [ID]        annotated card pictures for the sign-up form's question headers
 
 Locked cards (Locked = yes) and locked camps are never changed unless you pass --include-locked.
 """
@@ -33,7 +35,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from playacourt import art, rules, schema, store  # noqa: E402
+from playacourt import art, formimages, rules, schema, store  # noqa: E402
 
 DRAFTABLE = {"submitted", "drafting", "review"}
 KIND_FIELD = {"bleed": ("print_file_id", "drive_print_id", "print, with bleed"),
@@ -84,6 +86,9 @@ def cmd_upgrade_sheet(a):
         if new:
             gapi.add_columns(sid, tab, current, new)
             print(f"  {tab}: added columns {', '.join(new)}")
+        old = [h for h in current if h and h not in header]
+        if old and tab != schema.TAB_SETTINGS:
+            print(f"  {tab}: no longer used, safe to delete by hand: {', '.join(old)}")
     wb = store.Workbook(sid)
     s = wb.settings()
     for key, label, default, note in schema.SETTINGS:
@@ -119,9 +124,37 @@ def cmd_intake(a):
     for x in rep["added"]:
         print(f"  {x}")
     if rep["new_camps"]:
-        print("New camps (Status = new, need a theme/badge): " + ", ".join(rep["new_camps"]))
+        print("New camps (Status = new, need a theme): " + ", ".join(rep["new_camps"]))
     if rep["rogues"]:
         print("Rogues (no real camp): " + ", ".join(rep["rogues"]))
+    if rep["dupes"]:
+        print("Possible duplicates (added anyway; withdraw one if they're the same person):")
+        for x in rep["dupes"]:
+            print(f"  {x}")
+
+
+PRIORITY_ORDER = {"High": 0, "Normal": 1, "Low": 2}
+
+
+def cmd_queue(a):
+    wb = store.open_workbook()
+    warn_upgrade(wb)
+    done = {"withdrawn", "printed", "example"}
+    cards = [c for c in wb.cards() if a.all or c.get("status") not in done]
+    cards.sort(key=lambda c: (PRIORITY_ORDER.get(c.get("priority", ""), 1),
+                              0 if c.get("my_input", "").strip() else 1, c["card_id"]))
+    if not cards:
+        print("Nothing in the queue.")
+        return
+    print(f"{'ID':9} {'Name':22} {'Priority':8} {'Known':5} {'Status':9} {'Art':10} Involvement")
+    for c in cards:
+        known = "yes" if c.get("my_input", "").strip() else ""
+        line = (f"{c['card_id']:9} {c.get('name', '')[:22]:22} {c.get('priority') or '—':8} {known:5} "
+                f"{c.get('status', ''):9} {c.get('art_status') or 'none':10} {c.get('involvement') or '—'}")
+        extra = [x for x in (c.get("art_project") and f"art: {c['art_project']}",
+                             c.get("team") and f"team: {c['team']}",
+                             c.get("dupe_of") and f"DUPLICATE? {c['dupe_of']}") if x]
+        print(line + (f"  ({'; '.join(extra)})" if extra else ""))
 
 
 def cmd_camps(a):
@@ -232,11 +265,11 @@ def cmd_check(a, wb=None):
     wb = wb or store.open_workbook()
     bad = 0
     for c in pick(wb.cards(), getattr(a, "ids", None)):
-        # Camp and badge follow the Camps tab unless you've claimed them (Camp: why).
+        # The camp follows the Camps tab unless you've claimed them (Camp: why).
         if not wb.locked(c) and c.get("camp_src", "") not in schema.OWNED_SOURCES and c.get("ability"):
             want = camp_fixed(c, wb)
             if want and any(c.get(k, "") != v for k, v in want.items()):
-                print(f"  {c['card_id']}: camp/badge updated from the Camps tab → {want['camp'] or 'Rogue'} {want['badge']}")
+                print(f"  {c['card_id']}: camp updated from the Camps tab → {want['camp'] or 'Rogue'}")
                 wb.update(c["card_id"], want)
         errs, warns = rules.check(c)
         summary = "ok" if not (errs or warns) else "; ".join([f"ERROR {x}" for x in errs] + warns)
@@ -325,6 +358,25 @@ def _render_to(wb, cards, out_dir, kinds):
     return render.render(cards, wb.settings(), out_dir, arts, kinds), arts
 
 
+def cmd_form_images(a):
+    wb = store.open_workbook()
+    cards = wb.cards()
+    if a.id:
+        card = pick(cards, [a.id])[0]
+    else:
+        good = [c for c in cards if c.get("status") in schema.PUBLISHED_STATUSES and c.get("ability")]
+        card = next((c for c in good if c.get("art_file_id")), good[0] if good else None)
+        if not card:
+            raise SystemExit("No approved or example card to show. Pass a card ID.")
+    out = Path(a.out)
+    with tempfile.TemporaryDirectory() as tmp:
+        art_path = art.download_art(card, Path(tmp))
+        paths = formimages.build(card, wb.settings(), art_path, out, a.only)
+    print(f"Using {card['card_id']} {card.get('name')}. Wrote {len(paths)} image(s) to {out}:")
+    for p in paths:
+        print(f"  {p.name}")
+
+
 def cmd_render(a, wb=None):
     from playacourt import gapi
     wb = wb or store.open_workbook()
@@ -396,6 +448,8 @@ def main():
     cmd("upgrade-sheet", cmd_upgrade_sheet, "add missing tabs/columns/settings/folders", ids=False, lock=False)
     p = cmd("intake", cmd_intake, "copy new sign-up responses into the sheet", ids=False, lock=False)
     p.add_argument("--dry-run", action="store_true", help="show what would be added")
+    p = cmd("queue", cmd_queue, "cards to work on, by priority", ids=False, lock=False)
+    p.add_argument("--all", action="store_true", help="also printed, withdrawn and example cards")
     p = cmd("camps", cmd_camps, "show camps and members", ids=False, lock=False)
     p.add_argument("--new", action="store_true", help="only camps with Status = new")
     p = sub.add_parser("set-camp", help="fill in a camp's details")
@@ -435,6 +489,13 @@ def main():
     p = cmd("export", cmd_export, "save local PNG copies", lock=False)
     p.add_argument("--kind", nargs="+", choices=["bleed", "trim", "display", "all"], default=["all"])
     p.add_argument("--to", default=str(Path.home() / "Downloads" / "playacourt-cards"))
+
+    p = sub.add_parser("form-images", help="annotated card pictures for the sign-up form")
+    p.add_argument("id", nargs="?", help="card to show (default: first approved/example card with art)")
+    p.add_argument("--out", default=str(store.WORK / "form-images"))
+    p.add_argument("--only", nargs="+", choices=[s[0] for s in formimages.SHOTS],
+                   help="only these images")
+    p.set_defaults(fn=cmd_form_images)
 
     a = ap.parse_args()
     sys.exit(a.fn(a) or 0)

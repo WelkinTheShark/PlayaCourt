@@ -24,10 +24,10 @@ RARITY_SYMBOL = {"Common": "●", "Uncommon": "▲", "Rare": "★"}
 COURT_RANK = {"King": "K", "Queen": "Q", "Knight": "Kn", "Page": "P"}
 
 # Fields that change what is printed. Editing anything else never forces a re-render.
-DRAWN_FIELDS = ["card_id", "status", "name", "class", "camp", "badge", "power", "tag1", "tag2",
+DRAWN_FIELDS = ["card_id", "status", "name", "class", "camp", "power", "tag1", "tag2",
                 "scope", "timing", "ability", "flavor", "rarity", "element", "rank",
                 "art_file_id", "art_focus"]
-TEMPLATE_VERSION = "4"  # bump when render/card.html changes so every card re-renders
+TEMPLATE_VERSION = "5"  # bump when render/card.html changes so every card re-renders
 
 
 def tags(card):
@@ -83,11 +83,6 @@ def check(card):
     for t in tg:
         if t not in schema.TAGS:
             e.append(f"unknown tag '{t}'")
-
-    if is_rogue(card) and card.get("badge", "").strip():
-        e.append("Rogue (no camp) can't have a camp badge")
-    if not is_rogue(card) and not re.fullmatch(r"[A-Z0-9]{2,3}", card.get("badge", "").strip()):
-        w.append("camp badge should be 2–3 capital letters")
 
     if card.get("scope", "") not in schema.SCOPES:
         e.append("scope must be Self, Aura or blank")

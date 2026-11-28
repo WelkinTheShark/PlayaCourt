@@ -25,6 +25,9 @@ SOURCES = [
 STATUSES = ["submitted", "drafting", "review", "approved", "printed", "withdrawn", "example"]
 PUBLISHED_STATUSES = {"approved", "printed", "example"}
 ART_STATUSES = ["none", "prompt", "generating", "inbox", "chosen"]
+PRIORITIES = ["High", "Normal", "Low"]
+# How someone takes part, as stored in the Involvement column (normalized from the form's checkboxes).
+INVOLVEMENT = ["Participant", "Theme camp", "Artist", "Volunteer-staff"]
 
 TAB_CARDS, TAB_PEOPLE, TAB_SETTINGS, TAB_LISTS = "Cards", "People (private)", "Settings", "Lists"
 TAB_GUIDELINES, TAB_CAMPS = "Guidelines", "Camps"
@@ -40,9 +43,14 @@ CARD_COLUMNS = [
     ("status", "Status", "submitted → drafting → review → approved → printed (or withdrawn)."),
     ("locked", "Locked", "yes = finalized. Drafting, prompts, new art and render all leave this card alone."),
     ("name", "Name", "Name or playa name as printed on the card."),
+    ("priority", "Priority", "High / Normal / Low. Suggested by intake from Involvement; your edits are kept."),
+    ("dupe_of", "Possible duplicate (auto)", "Set by intake when another card has the same real name, email or card name."),
     # --- From the sign-up form ---
-    ("class_requested", "Class they picked", "Class chosen on the sign-up form."),
+    ("class_requested", "Class they picked", "Court role(s) chosen on the form. Several = you pick one for camp variety and game balance."),
+    ("involvement", "Involvement", "From the form: Participant, Theme camp, Artist, Volunteer-staff (any mix)."),
     ("camp_raw", "Camp they wrote", "Camp exactly as written on the form."),
+    ("art_project", "Their art", "From the form: the art they make or brought, if they're an artist."),
+    ("team", "Their team", "From the form: their volunteer/staff team, if any. Info only; doesn't set the camp."),
     ("known_for_1", "Known for 1", "From the form."),
     ("known_for_2", "Known for 2", "From the form."),
     ("known_for_3", "Known for 3", "From the form."),
@@ -55,7 +63,6 @@ CARD_COLUMNS = [
     ("class", "Class", "The card's class."), ("class_src", "Class: why", "Form / Known / Balance / Ethos / AI draft / Placeholder"),
     ("camp", "Camp", "Printed camp. Leave blank for a Rogue (staff, volunteer, own name, none)."),
     ("camp_src", "Camp: why", ""),
-    ("badge", "Camp badge", "2–3 capital letters. Blank for Rogues. Comes from the Camps tab."),
     ("power", "Power", "1–10. Jokers 1–5."), ("power_src", "Power: why", ""),
     ("tag1", "Tag 1", ""), ("tag2", "Tag 2", "Optional. One tag is fine."), ("tags_src", "Tags: why", ""),
     ("scope", "Scope", "Self / Aura / blank."),
@@ -82,10 +89,10 @@ CARD_COLUMNS = [
     ("trim_file_id", "Print (no bleed) file (auto)", "Drive file ID of the print PNG without bleed."),
     ("display_file_id", "Display file (auto)", "Drive file ID of the display PNG (trimmed, rounded)."),
 ]
-GENERATED_FIELDS = ["class", "camp", "badge", "power", "tag1", "tag2", "scope", "timing",
+GENERATED_FIELDS = ["class", "camp", "power", "tag1", "tag2", "scope", "timing",
                     "ability", "flavor", "rarity", "ability_value", "art_brief"]
 # Which "why" column governs each drafted field.
-SRC_OF = {"class": "class_src", "camp": "camp_src", "badge": "camp_src", "power": "power_src",
+SRC_OF = {"class": "class_src", "camp": "camp_src", "power": "power_src",
           "tag1": "tags_src", "tag2": "tags_src", "scope": "ability_src", "timing": "ability_src",
           "ability": "ability_src", "flavor": "flavor_src", "art_brief": "art_src",
           # No "why" of their own: filled only while blank (ability_value also follows the ability).
@@ -98,7 +105,6 @@ SRC_FIELDS = [k for k in CARD_FIELDS if k.endswith("_src")]
 CAMP_COLUMNS = [
     ("camp", "Camp", "Name as printed on cards."),
     ("aliases", "Aliases", "Other spellings people used on the form, comma-separated."),
-    ("badge", "Badge", "2–3 capital letters shared by every member's card."),
     ("rogue", "Not a real camp? (yes = Rogue)", "yes for staff, volunteers, own names, 'none': members get no camp."),
     ("theme", "Camp theme", "What the camp is about, in a sentence."),
     ("rule_themes", "Rule themes", "Tags or mechanics members' abilities should lean on, e.g. 'reward other [Fire] cards'."),
@@ -110,18 +116,18 @@ CAMP_COLUMNS = [
 ]
 CAMP_FIELDS = [k for k, _, _ in CAMP_COLUMNS]
 CAMP_HEADER = {k: h for k, h, _ in CAMP_COLUMNS}
-CAMP_DRAFT_FIELDS = ["badge", "rogue", "theme", "rule_themes", "art_setting", "art_motifs"]
+CAMP_DRAFT_FIELDS = ["rogue", "theme", "rule_themes", "art_setting", "art_motifs"]
 
 # Dropdown lists: (list header on the Lists tab, values) and which columns use them.
 LISTS = {
     "Status": STATUSES, "Class": CLASSES, "Tag": [""] + TAGS, "Why": SOURCES, "Scope": SCOPES,
     "Timing": TIMINGS, "Rarity": RARITIES, "Element": ELEMENTS, "Art status": ART_STATUSES,
-    "Yes/no": ["", "yes", "no"], "Applies to": ["All cards", "Camp", "Class", "Tag", "Card ID"],
+    "Yes/no": ["", "yes", "no"], "Priority": [""] + PRIORITIES, "Applies to": ["All cards", "Camp", "Class", "Tag", "Card ID"],
 }
 DROPDOWNS = {
-    "status": "Status", "class_requested": "Class", "class": "Class", "tag1": "Tag", "tag2": "Tag",
+    "status": "Status", "class": "Class", "tag1": "Tag", "tag2": "Tag",
     "scope": "Scope", "timing": "Timing", "rarity": "Rarity", "element": "Element",
-    "art_status": "Art status", "locked": "Yes/no", **{k: "Why" for k in SRC_FIELDS},
+    "art_status": "Art status", "locked": "Yes/no", "priority": "Priority", **{k: "Why" for k in SRC_FIELDS},
 }
 
 # Guidelines tab: rules for drafting that apply to many cards at once.
@@ -148,13 +154,19 @@ FORM_MAP = [
     ("form_timestamp", ["timestamp"]),
     ("email", ["email"]),
     ("phone", ["phone"]),
-    ("full_name", ["full name", "legal name", "real name"]),
+    ("full_name", ["real name", "full name", "legal name"]),
     ("name", ["playa name", "card name", "name on", "your name", "name"]),
+    # Before camp_raw: the checkbox question mentions "theme camp" too.
+    ("involvement", ["how are you part", "involved", "check all"]),
+    ("art_project", ["your art", "art project", "which art"]),  # never bare "art": it's inside "participant"
+    ("team", ["your team", "team"]),
+    # Before camp_raw: the court role question mentions "camp/game balance".
+    ("class_requested", ["court role", "class"]),
     ("camp_raw", ["camp"]),
-    ("class_requested", ["class"]),
     ("known_for_1", ["known for 1", "first thing", "thing 1", "known for"]),
     ("known_for_2", ["known for 2", "second thing", "thing 2"]),
     ("known_for_3", ["known for 3", "third thing", "thing 3"]),
+    ("flavor", ["flavor", "flavour"]),
     ("photo_file_id", ["photo", "picture", "upload"]),
     ("photo_consent", ["consent", "ok to use", "permission"]),
 ]
@@ -195,5 +207,5 @@ TAB_HEADERS = {
 }
 
 # Fields allowed in anything derived for the public site.
-PUBLIC_FIELDS = ["card_id", "name", "class", "camp", "badge", "power", "tag1", "tag2", "scope",
+PUBLIC_FIELDS = ["card_id", "name", "class", "camp", "power", "tag1", "tag2", "scope",
                  "timing", "ability", "flavor", "rarity", "element", "rank"]

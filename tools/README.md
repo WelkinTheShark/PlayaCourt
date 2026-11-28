@@ -34,10 +34,10 @@ Circle more fire-themed", "new art for Zaddy", "export Wob for print".
 
 | Tab | What you put there |
 |---|---|
-| **Cards** | One row per camper. Your custom info for that camper goes in three columns: **What I know about them**, **Card guidelines** (instructions for their rules), and **Art notes** (art direction). |
-| **Camps** | One row per camp, used to coordinate every member's card: **Badge**, **Not a real camp?** (Rogue), **Camp theme**, **Rule themes** (tags or mechanics members lean on), **Art setting** and **Art motifs & colours** (shared in every member's art), **Aliases** (other spellings people used). |
+| **Cards** | One row per camper. From the form: name, **Involvement** (Participant / Theme camp / Artist / Volunteer-staff), camp, **Their art**, **Their team**, class and known-for answers. Intake also suggests a **Priority** (High for artists and volunteers/staff, Normal for theme camp members, Low otherwise; your edits are kept) and fills **Possible duplicate** when another card has the same real name, email or card name. Your custom info for that camper goes in three columns: **What I know about them**, **Card guidelines** (instructions for their rules), and **Art notes** (art direction). |
+| **Camps** | One row per camp, used to coordinate every member's card: **Not a real camp?** (Rogue), **Camp theme**, **Rule themes** (tags or mechanics members lean on), **Art setting** and **Art motifs & colours** (shared in every member's art), **Aliases** (other spellings people used). |
 | **Guidelines** | Rules for many cards at once: All cards / Camp / Class / Tag / Card ID, switched on with *Active = yes*. |
-| **People (private)** | Contact details, photo link and photo consent. Filled in by intake; never put into drafting packets. |
+| **People (private)** | Real name (for questions and who to gift the card to), contact details, photo link and photo consent. Filled in by intake; never put into drafting packets. |
 | **Settings** | Event line, set code, art style, Midjourney parameters, print bleed, Form responses sheet, folder links. |
 
 **What steers a card** (the packet lists these; later lines win):
@@ -51,7 +51,7 @@ Circle more fire-themed", "new art for Zaddy", "export Wob for print".
 - **Fields you claim are never redrafted:**
   - A field whose "why" is **Form**, **Known**, **Balance** or **Ethos** stays fixed, even when blank.
   - Fields marked **AI draft** or **Placeholder**, or left blank, can be redrafted.
-- **Camp and badge** always follow the Camps tab: change a camp's badge and the next `check` or
+- **The camp** always follows the Camps tab: rename or merge a camp and the next `check` or
   `refresh` updates every member. The exception is a card whose *Camp: why* you've set.
 - **Locked = yes** on a card or camp freezes it.
 
@@ -63,11 +63,13 @@ Run from the repo root: `python tools/pc.py <command>`. `-h` on any command show
 |---|---|
 | Set up / update the sheet | `upgrade-sheet` (adds missing tabs, columns, settings, folders; safe to re-run) |
 | Pull new sign-ups | `intake --dry-run`, then `intake` |
+| What to work on first | `queue` (by Priority, then people you know; `--all` includes finished cards) |
 | Review camps | `camps --new` |
-| Fill in a camp | `set-camp "Name" badge=FC theme="…" rule_themes="…" art_setting="…" art_motifs="…" --reviewed`. Only blank fields are filled; `--force` replaces existing ones. |
+| Fill in a camp | `set-camp "Name" theme="…" rule_themes="…" art_setting="…" art_motifs="…" --reviewed`. Only blank fields are filled; `--force` replaces existing ones. |
 | Drafting packet for Claude Code | `packet PC1-007 [--note "…"]` writes `private/work/packets/PC1-007.md` |
 | Save Claude Code's draft | `apply PC1-007 --preview`, then `apply PC1-007` (reads `private/work/drafts/PC1-007.json`) |
 | Ethos checks | `check` |
+| Pictures for the sign-up form | `form-images [ID]` writes annotated card PNGs (name, real-name, involvement, camp, class, known-for, photo) to `private/work/form-images/`; add each to its form question as an image |
 | Balance test | `balance`, plus what-ifs: `--set PC1-007.power=6` |
 | Midjourney prompts | `prompts PC1-007` (sheet + "Midjourney queue" Doc) |
 | Use an image as the art | `set-art PC1-007 path/to/art.png --crop "50% 30%"`, or drop it in the Inbox named `PC1-007-…` |
@@ -126,6 +128,7 @@ Attach a reference photo only where the queue says consent is yes.
 | `playacourt/rules.py` | Class ring, colours, symbols, ethos checks, card hashes. |
 | `playacourt/balance.py` | Monte Carlo balance test. |
 | `playacourt/art.py` | Prompt building, Midjourney queue, `set-art`, Inbox → Chosen, optional Gemini. |
+| `playacourt/formimages.py` | Annotated card pictures for the sign-up form. |
 | `playacourt/render.py`, `card.html` | Card template; bleed / trim / display rendering. Bump `TEMPLATE_VERSION` in `rules.py` after editing the template. |
 | `playacourt/gapi.py` | Google auth, Sheets and Drive helpers. |
 | `../.claude/skills/playacourt-cards/SKILL.md` | The design rules and workflow Claude Code follows. |
